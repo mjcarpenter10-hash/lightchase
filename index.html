@@ -89,8 +89,8 @@ body.playing .bar{justify-content:flex-end}body.playing .bar button:not(#bPlay){
     <label for="oMir">Mirror the picture</label><input id="oMir" type="checkbox">
     <label for="oLen">Round length</label><select id="oLen"><option value="30">30 seconds</option><option value="60" selected>60 seconds</option><option value="90">90 seconds</option></select>
     <label for="oDelay">Countdown before a round</label><select id="oDelay"><option value="3">3 seconds</option><option value="5" selected>5 seconds</option><option value="10">10 seconds</option></select>
-    <label for="oW">Mat width, side to side (inches)</label><input id="oW" type="number" min="12" max="200" value="36">
-    <label for="oD">Mat depth, front to back (inches)</label><input id="oD" type="number" min="12" max="200" value="60">
+    <label for="oW">Mat long side (inches)</label><input id="oW" type="number" min="12" max="200" value="36">
+    <label for="oD">Mat short side (inches)</label><input id="oD" type="number" min="12" max="200" value="24">
     <label for="oHold">Hold in the target for (frames)</label><input id="oHold" type="number" min="1" max="20" value="3">
     <label for="oSens">Puck detection sensitivity</label><input id="oSens" type="range" min="10" max="90" value="45">
     <label for="oOut">Show the mat outline</label><input id="oOut" type="checkbox" checked>
@@ -128,7 +128,7 @@ const pv=$('pv'),px=pv.getContext('2d');
 const vid=document.createElement('video');vid.playsInline=true;vid.muted=true;vid.setAttribute('playsinline','');
 const SW=160;let SH=120;
 const sc=document.createElement('canvas'),sx=sc.getContext('2d',{willReadFrequently:true});
-let stream=null,lum=null,bg=null,bgAcc=null,bgN=0,U=null,V=null,inMat=null,mask=null,stack=null;
+let stream=null,lum=null,bg=null,bgAcc=null,bgN=0,rgb=null,bgC=null,U=null,V=null,inMat=null,mask=null,stack=null;
 let corners=[],tapping=false,calibrated=false,Hi=null,puck=null,lostN=999;
 let game=null,actx=null,wake=null,autoFind=false,cdT=0,flash=0;
 const KEY='lightchase.v1';
@@ -158,7 +158,7 @@ async function startCam(){
     await new Promise(r=>{const c=()=>vid.videoWidth?r():setTimeout(c,50);c();});
     pv.width=vid.videoWidth;pv.height=vid.videoHeight;pv.classList.toggle('mir',$('oMir').checked);
     SH=Math.round(SW*vid.videoHeight/vid.videoWidth);sc.width=SW;sc.height=SH;
-    lum=new Float32Array(SW*SH);mask=new Uint8Array(SW*SH);stack=new Int32Array(SW*SH);
+    lum=new Float32Array(SW*SH);rgb=new Float32Array(SW*SH*3);mask=new Uint8Array(SW*SH);stack=new Int32Array(SW*SH);
     bg=null;calibrated=false;corners=[];puck=null;$('bPlay').disabled=true;
     $('start').hidden=true;$('hud').hidden=false;$('bar').hidden=false;
     status('Tap Auto setup, then clear the mat and step out of view');
@@ -180,16 +180,16 @@ function frame(){
   if(pv.width!==vid.videoWidth||pv.height!==vid.videoHeight){pv.width=vid.videoWidth;pv.height=vid.videoHeight;}
   sx.drawImage(vid,0,0,SW,SH);
   const d=sx.getImageData(0,0,SW,SH).data;
-  for(let i=0,j=0;i<lum.length;i++,j+=4)lum[i]=(d[j]*77+d[j+1]*150+d[j+2]*29)/256;
-  if(bgAcc){for(let i=0;i<lum.length;i++)bgAcc[i]+=lum[i];if(++bgN>=20){bg=bgAcc.map(v=>v/bgN);bgAcc=null;afterBg();}}
-  else if(bg&&calibrated){for(let i=0;i<lum.length;i++)if(!mask[i])bg[i]+=(lum[i]-bg[i])*0.01;}
+  for(let i=0,j=0,k=0;i<lum.length;i++,j+=4,k+=3){lum[i]=(d[j]*77+d[j+1]*150+d[j+2]*29)/256;rgb[k]=d[j];rgb[k+1]=d[j+1];rgb[k+2]=d[j+2];}
+  if(bgAcc){for(let k=0;k<rgb.length;k++)bgAcc[k]+=rgb[k];if(++bgN>=20){bgC=bgAcc.map(v=>v/bgN);bg=new Float32Array(SW*SH);for(let i=0,k=0;i<bg.length;i++,k+=3)bg[i]=(bgC[k]*77+bgC[k+1]*150+bgC[k+2]*29)/256;bgAcc=null;afterBg();}}
+  else if(bg&&calibrated){for(let i=0,k=0;i<lum.length;i++,k+=3)if(!mask[i]){bgC[k]+=(rgb[k]-bgC[k])*0.01;bgC[k+1]+=(rgb[k+1]-bgC[k+1])*0.01;bgC[k+2]+=(rgb[k+2]-bgC[k+2])*0.01;}}
   if(bg&&calibrated){const was=lostN;detect();if(!game&&lostN===0&&was>=30)beep(990,.08,.2);}
   if(game)gameStep();
   draw();
 }
 
 // ---------- setup ----------
-function saveBg(){bgAcc=new Float32Array(SW*SH);bgN=0;status('Saving the empty mat…');}
+function saveBg(){bgAcc=new Float32Array(SW*SH*3);bgN=0;status('Saving the empty mat…');}
 $('bAuto').onclick=()=>{
   if(game)return;unlockAudio();clearInterval(cdT);tapping=false;let n=5;$('bAuto').disabled=true;
   const tick=()=>{if(n>0){$('cdn').textContent=n;status('Clear the mat and step out of view');beep(520,.12);n--;}
@@ -208,7 +208,7 @@ function afterBg(){
   $('bAuto').disabled=false;
   if(autoFind){autoFind=false;
     if(findCorners()){calibrate();chime();status('Ready. Put the puck on the mat, then tap Play');}
-    else{corners=[];buzz();tapping=true;$('bClr').classList.add('on');status("Couldn't find the mat. Tap its 4 corners");}
+    else{corners=[];buzz();tapping=true;$('bClr').classList.add('on');status("Couldn't tell the mat from the room. Tap its 4 corners");}
     return;}
   if(corners.length===4)calibrate();
   else if(tapping)status(`Tap the 4 corners of the mat (${corners.length} of 4)`);
@@ -231,10 +231,18 @@ pv.addEventListener('pointerdown',e=>{
 
 // the mat is the biggest bright area in the empty-mat picture; its corners are the extreme points
 function findCorners(){
-  const n=SW*SH,h=new Float64Array(256);for(let i=0;i<n;i++)h[Math.min(255,bg[i]|0)]++;
-  let sum=0;for(let i=0;i<256;i++)sum+=i*h[i];
-  let sb=0,wb=0,bv=-1,t=128;for(let i=0;i<256;i++){wb+=h[i];if(!wb)continue;const wf=n-wb;if(!wf)break;sb+=i*h[i];const mb=sb/wb,mf=(sum-sb)/wf,v=wb*wf*(mb-mf)**2;if(v>bv){bv=v;t=i;}}
-  let b=new Uint8Array(n);for(let i=0;i<n;i++)b[i]=bg[i]>t?1:0;
+  const n=SW*SH;
+  // even out lighting (e.g. a window on one side): fit a tilted brightness plane to the bright part, then compare each pixel to it
+  const solve3=(M,v)=>{const m=M.map((r,i)=>[...r,v[i]]);for(let c=0;c<3;c++){let p=c;for(let r=c+1;r<3;r++)if(Math.abs(m[r][c])>Math.abs(m[p][c]))p=r;[m[c],m[p]]=[m[p],m[c]];for(let r=0;r<3;r++)if(r!==c){const f=m[r][c]/m[c][c];for(let k=c;k<4;k++)m[r][k]-=f*m[c][k];}}return m.map((r,i)=>r[3]/r[i]);};
+  const sorted=[...bg].sort((x,y)=>x-y);let thr=sorted[n>>1],pl=[thr,0,0];
+  for(let it=0;it<3;it++){
+    const S=[[0,0,0],[0,0,0],[0,0,0]],v=[0,0,0];
+    for(let y=0;y<SH;y++)for(let x=0;x<SW;x++){const i=y*SW+x,p=pl[0]+pl[1]*x+pl[2]*y;if(it?bg[i]/p>0.8:bg[i]>thr){const f=[1,x,y];for(let r=0;r<3;r++){v[r]+=f[r]*bg[i];for(let c=0;c<3;c++)S[r][c]+=f[r]*f[c];}}}
+    if(S[0][0]<10)return false;pl=solve3(S,v);
+  }
+  // the mat is bright for its spot and white (not orange wood or tan carpet)
+  let b=new Uint8Array(n);
+  for(let y=0;y<SH;y++)for(let x=0;x<SW;x++){const i=y*SW+x,k=i*3,p=Math.max(20,pl[0]+pl[1]*x+pl[2]*y),mx=Math.max(bgC[k],bgC[k+1],bgC[k+2]),mn=Math.min(bgC[k],bgC[k+1],bgC[k+2]);b[i]=bg[i]/p>0.78&&(mx-mn)<0.22*mx+8?1:0;}
   // close thin gaps (painted lines, logos) so the mat stays one piece: grow then shrink by 3 px
   const morph=(m,grow)=>{const r=3,o=new Uint8Array(n),q=new Uint8Array(n);
     for(let y=0;y<SH;y++)for(let x=0;x<SW;x++){let v=grow?0:1;for(let k=-r;k<=r;k++){const xx=x+k;const w=xx<0||xx>=SW?(grow?0:1):m[y*SW+xx];if(grow?w:!w){v=grow?1:0;break;}}q[y*SW+x]=v;}
@@ -255,6 +263,9 @@ function findCorners(){
   const kx=pv.width/SW,ky=pv.height/SH,P=[tl,tr,br,bl].map(([x,y])=>({x:(x+.5)*kx,y:(y+.5)*ky}));
   let ar=0;for(let i=0;i<4;i++){const p=P[i],q=P[(i+1)%4];ar+=p.x*q.y-q.x*p.y;}
   if(Math.abs(ar)/2<0.05*pv.width*pv.height)return false;
+  // an outline sitting on the picture's own corners means the room was mistaken for the mat
+  const nearX=x=>x<pv.width*0.02||x>pv.width*0.98,nearY=y=>y<pv.height*0.02||y>pv.height*0.98;
+  if(P.filter(p=>nearX(p.x)&&nearY(p.y)).length>=3)return false;
   corners=P;return true;
 }
 
@@ -281,8 +292,9 @@ function calibrate(){
   const kx=pv.width/SW,ky=pv.height/SH;
   for(let y=0;y<SH;y++)for(let x=0;x<SW;x++){const p=apply(h,(x+.5)*kx,(y+.5)*ky),i=y*SW+x;U[i]=p.x;V[i]=p.y;inMat[i]=p.x>0.01&&p.x<0.99&&p.y>0.01&&p.y<0.99?1:0;}
   // which grid side is "width": the edge pair whose real size we were told is shorter
-  // grid x runs along the edge s0->s1: if that edge is more horizontal in the picture it is the side-to-side width
-  const W=num('oW'),D=num('oD'),dx=Math.abs(s[1].x-s[0].x+s[2].x-s[3].x),dy=Math.abs(s[1].y-s[0].y+s[2].y-s[3].y);matIn=dx>=dy?[W,D]:[D,W];
+  // the longer real side goes with the longer pair of edges in the picture
+  const e=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),L=Math.max(num('oW'),num('oD')),Sh=Math.min(num('oW'),num('oD'));
+  matIn=(e(s[0],s[1])+e(s[3],s[2]))>=(e(s[1],s[2])+e(s[0],s[3]))?[L,Sh]:[Sh,L];
   calibrated=true;puck=null;lostN=999;$('bPlay').disabled=false;
 }
 let matIn=[36,60]; // inches along grid x and grid y
@@ -290,7 +302,8 @@ let matIn=[36,60]; // inches along grid x and grid y
 // ---------- puck ----------
 function detect(){
   const T=100-num('oSens'),[Wi,Di]=matIn,n=SW*SH;
-  for(let i=0;i<n;i++)mask[i]=inMat[i]&&bg[i]-lum[i]>T?1:0;
+  // anything whose colour differs from the empty mat: catches a blue puck on white and on grey
+  for(let i=0,k=0;i<n;i++,k+=3){if(!inMat[i]){mask[i]=0;continue;}const dr=rgb[k]-bgC[k],dg=rgb[k+1]-bgC[k+1],db=rgb[k+2]-bgC[k+2];mask[i]=Math.sqrt(dr*dr+dg*dg+db*db)/(bg[i]+30)*160>T*1.3?1:0;}
   const seen=new Uint8Array(n);let best=null;
   for(let i=0;i<n;i++){
     if(!mask[i]||seen[i])continue;
