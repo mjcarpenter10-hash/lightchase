@@ -74,9 +74,9 @@ summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:p
   <div class="cam"><canvas id="pv" width="640" height="480" aria-label="Camera view. Tap the four mat corners here during setup."></canvas><div class="msg" id="camMsg">Camera is off</div></div>
   <ol class="steps">
     <li id="s1"><b>Start the camera</b><span class="hint">Stand the phone at the far end of the mat, about waist high, tilted down so the whole mat shows. The front camera keeps the screen facing him.</span><div class="row"><button class="pri" id="bCam">Start camera</button></div></li>
-    <li id="s2"><b>Save the empty mat</b><span class="hint">Take the puck and stick off the mat and step out of view. This is what the page compares against to spot the puck.</span><div class="row"><button id="bBg" disabled>Save empty mat</button></div></li>
-    <li id="s3"><b>Tap the four mat corners</b><span class="hint" id="cHint">Tap each corner of the mat in the camera view, in any order.</span><div class="row"><button id="bClr" disabled>Redo corners</button></div></li>
-    <li id="s4"><b>Check the puck</b><span class="hint">Put the puck on the mat. A green box should follow it, and the small map shows where it is. Push it to <i>his</i> left: if the dot goes the wrong way, turn on "Flip left and right" in Settings.</span><div class="row"><button class="pri" id="bPlay" disabled>Play</button></div></li>
+    <li id="s2"><b>Set up the mat, hands-free</b><span class="hint">Tap Auto setup, take the puck and stick off the mat, and step out of view. It beeps for 5 seconds, saves the empty mat and finds the mat's corners. <b style="display:inline">Rising chime</b> = done. <b style="display:inline">Low buzz</b> = it couldn't find the corners, so tap them yourself in step 3.</span><div class="row"><button class="pri" id="bAuto" disabled>Auto setup (5 s)</button><button id="bBg" disabled>Save empty mat now</button></div></li>
+    <li id="s3"><b>Check the corners</b><span class="hint" id="cHint">If the blue outline doesn't sit on the mat's edges, tap Redo corners and tap each corner in the camera view yourself.</span><div class="row"><button id="bClr" disabled>Redo corners</button></div></li>
+    <li id="s4"><b>Check the puck</b><span class="hint">Put the puck on the mat. You'll hear a short beep when the page spots it. A green box follows it, and the small map shows where it is. Push it to <i>his</i> left: if the dot goes the wrong way, turn on "Flip left and right" in Settings.</span><div class="row"><button class="pri" id="bPlay" disabled>Play</button></div></li>
   </ol>
   <details>
     <summary>Settings</summary>
@@ -84,6 +84,7 @@ summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:p
       <label for="oW">Mat width, side to side (inches)</label><input id="oW" type="number" min="12" max="200" value="36">
       <label for="oD">Mat depth, toward the phone (inches)</label><input id="oD" type="number" min="12" max="200" value="60">
       <label for="oLen">Round length</label><select id="oLen"><option value="30">30 seconds</option><option value="60" selected>60 seconds</option><option value="90">90 seconds</option></select>
+      <label for="oDelay">Countdown before a round</label><select id="oDelay"><option value="3">3 seconds</option><option value="5" selected>5 seconds</option><option value="10">10 seconds</option></select>
       <label for="oHold">Hold in the spot for (frames)</label><input id="oHold" type="number" min="1" max="20" value="3">
       <label for="oSens">Puck detection sensitivity</label><input id="oSens" type="range" min="10" max="90" value="45">
       <label for="oCam">Camera</label><select id="oCam"><option value="user" selected>Front</option><option value="environment">Back</option></select>
@@ -123,7 +124,7 @@ const KEY='lightchase.v1';
 const store={get(){try{return JSON.parse(localStorage.getItem(KEY))||{};}catch(e){return{};}},set(o){try{localStorage.setItem(KEY,JSON.stringify(o));}catch(e){}}};
 
 // settings, remembered on this phone
-const opts=['oW','oD','oLen','oHold','oSens','oCam','oFlip','oMask'];
+const opts=['oW','oD','oLen','oDelay','oHold','oSens','oCam','oFlip','oMask'];
 {const s=store.get().opts||{};opts.forEach(id=>{if(s[id]!==undefined){const el=$(id);el.type==='checkbox'?el.checked=s[id]:el.value=s[id];}});}
 const saveOpts=()=>{const o=store.get();o.opts={};opts.forEach(id=>{const el=$(id);o.opts[id]=el.type==='checkbox'?el.checked:el.value;});store.set(o);};
 opts.forEach(id=>$(id).addEventListener('change',()=>{saveOpts();if(id==='oFlip'&&corners.length===4)calibrate();if(id==='oCam'&&stream)startCam();}));
@@ -144,7 +145,7 @@ async function startCam(){
     SH=Math.round(SW*vid.videoHeight/vid.videoWidth);sc.width=SW;sc.height=SH;
     lum=new Float32Array(SW*SH);mask=new Uint8Array(SW*SH);stack=new Int32Array(SW*SH);
     bg=null;calibrated=false;corners=[];
-    $('camMsg').hidden=true;$('bBg').disabled=false;$('bClr').disabled=true;$('bPlay').disabled=true;step(2);
+    $('camMsg').hidden=true;$('bBg').disabled=false;$('bAuto').disabled=false;$('bClr').disabled=true;$('bPlay').disabled=true;step(2);
     loop();
   }catch(e){$('camMsg').textContent='Camera did not start: '+(e.message||e.name||e);}
 }
@@ -166,13 +167,53 @@ function frame(){
     // slowly follow gradual light changes where nothing dark is sitting
     for(let i=0;i<lum.length;i++)if(!mask[i])bg[i]+=(lum[i]-bg[i])*0.01;
   }
-  if(bg&&calibrated)detect();
+  if(bg&&calibrated){const was=lostN;detect();if($('play').hidden&&lostN===0&&was>=30)beep(990,.08,.2);}
   if(!$('play').hidden)gameStep();else drawPreview();
 }
 
-$('bBg').onclick=()=>{bgAcc=new Float32Array(SW*SH);bgN=0;$('bBg').textContent='Saving…';$('bBg').disabled=true;};
+let autoFind=false,cdT=0;
+function saveBg(){bgAcc=new Float32Array(SW*SH);bgN=0;$('bBg').textContent='Saving…';$('bBg').disabled=true;$('bAuto').disabled=true;}
+$('bBg').onclick=()=>{autoFind=false;saveBg();};
+$('bAuto').onclick=()=>{
+  unlockAudio();clearInterval(cdT);let n=5;$('bAuto').disabled=true;$('bBg').disabled=true;
+  const tick=()=>{if(n>0){$('bAuto').textContent=`Saving in ${n}…`;beep(520,.12);n--;}else{clearInterval(cdT);$('bAuto').textContent='Saving…';autoFind=true;saveBg();}};
+  tick();cdT=setInterval(tick,1000);
+};
+function chime(){beep(660,.15,.3);setTimeout(()=>beep(880,.15,.3),130);setTimeout(()=>beep(1320,.25,.3),260);}
+function buzz(){beep(150,.5,.35);}
+// the mat is the biggest bright area in the empty-mat picture; its corners are the extreme points
+function findCorners(){
+  const n=SW*SH,h=new Float64Array(256);for(let i=0;i<n;i++)h[Math.min(255,bg[i]|0)]++;
+  let sum=0;for(let i=0;i<256;i++)sum+=i*h[i];
+  let sb=0,wb=0,bv=-1,t=128;for(let i=0;i<256;i++){wb+=h[i];if(!wb)continue;const wf=n-wb;if(!wf)break;sb+=i*h[i];const mb=sb/wb,mf=(sum-sb)/wf,v=wb*wf*(mb-mf)**2;if(v>bv){bv=v;t=i;}}
+  let b=new Uint8Array(n);for(let i=0;i<n;i++)b[i]=bg[i]>t?1:0;
+  // close thin gaps (painted lines, logos) so the mat stays one piece: grow then shrink by 3 px
+  const morph=(m,grow)=>{const r=3,o=new Uint8Array(n),q=new Uint8Array(n);
+    for(let y=0;y<SH;y++)for(let x=0;x<SW;x++){let v=grow?0:1;for(let k=-r;k<=r;k++){const xx=x+k;const w=xx<0||xx>=SW?(grow?0:1):m[y*SW+xx];if(grow?w:!w){v=grow?1:0;break;}}q[y*SW+x]=v;}
+    for(let y=0;y<SH;y++)for(let x=0;x<SW;x++){let v=grow?0:1;for(let k=-r;k<=r;k++){const yy=y+k;const w=yy<0||yy>=SH?(grow?0:1):q[yy*SW+x];if(grow?w:!w){v=grow?1:0;break;}}o[y*SW+x]=v;}
+    return o;};
+  b=morph(morph(b,true),false);
+  const seen=new Uint8Array(n),st=new Int32Array(n);let best=null;
+  for(let i=0;i<n;i++){
+    if(!b[i]||seen[i])continue;let sp=0,c=0,pts=[];st[sp++]=i;seen[i]=1;
+    while(sp){const k=st[--sp],x=k%SW,y=(k/SW)|0;c++;pts.push(k);
+      for(const m of [x>0?k-1:-1,x<SW-1?k+1:-1,y>0?k-SW:-1,y<SH-1?k+SW:-1])if(m>=0&&b[m]&&!seen[m]){seen[m]=1;st[sp++]=m;}}
+    if(!best||c>best.length)best=pts;
+  }
+  if(!best||best.length<0.06*n)return false;
+  let tl,tr,br,bl,a=1e9,bb=-1e9,cc=-1e9,dd=1e9;
+  for(const k of best){const x=k%SW,y=(k/SW)|0,s=x+y,d=x-y;
+    if(s<a){a=s;tl=[x,y];}if(s>bb){bb=s;br=[x,y];}if(d>cc){cc=d;tr=[x,y];}if(d<dd){dd=d;bl=[x,y];}}
+  const kx=pv.width/SW,ky=pv.height/SH,P=[tl,tr,br,bl].map(([x,y])=>({x:(x+.5)*kx,y:(y+.5)*ky}));
+  let ar=0;for(let i=0;i<4;i++){const p=P[i],q=P[(i+1)%4];ar+=p.x*q.y-q.x*p.y;}
+  if(Math.abs(ar)/2<0.05*pv.width*pv.height)return false;
+  corners=P;return true;
+}
 function afterBg(){
-  $('bBg').textContent='Save empty mat again';$('bBg').disabled=false;
+  $('bBg').textContent='Save empty mat again';$('bBg').disabled=false;$('bAuto').disabled=false;$('bAuto').textContent='Auto setup (5 s)';
+  if(autoFind){autoFind=false;$('bClr').disabled=false;
+    if(findCorners()){calibrate();chime();$('cHint').textContent='Corners found. Check that the blue outline sits on the mat edges. If not, tap Redo corners and tap them yourself.';return;}
+    corners=[];buzz();$('cHint').textContent="Couldn't find the mat's corners. Tap each corner in the camera view.";step(3);pv.scrollIntoView({behavior:'smooth',block:'start'});return;}
   if(corners.length===4)calibrate();
   else{$('bClr').disabled=false;step(3);pv.scrollIntoView({behavior:'smooth',block:'start'});}
 }
@@ -275,7 +316,7 @@ function beep(f,d,v=0.25){if(!actx)return;try{const o=actx.createOscillator(),g=
 function startGame(){
   unlockAudio();
   const now=performance.now(),len=num('oLen')*1000;
-  game={start:now+3000,end:now+3000+len,score:0,target:-1,since:0,hold:0,times:[],flash:0,lastCd:4};
+  const dl=num('oDelay')*1000;game={start:now+dl,end:now+dl+len,score:0,target:-1,since:0,hold:0,times:[],flash:0,lastCd:99};
   $('setup').hidden=true;$('done').hidden=true;$('play').hidden=false;$('sc').textContent='0';
   try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(w=>wake=w).catch(()=>{});}catch(e){}
   sizeMap();
