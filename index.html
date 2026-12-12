@@ -92,11 +92,13 @@ body.playing .bar{justify-content:flex-end}body.playing .bar button:not(#bPlay){
     <label for="oW">Mat long side (inches)</label><input id="oW" type="number" min="12" max="200" value="36">
     <label for="oD">Mat short side (inches)</label><input id="oD" type="number" min="12" max="200" value="24">
     <label for="oHold">Hold in the target for (frames)</label><input id="oHold" type="number" min="1" max="20" value="3">
+    <label for="oFind">Find the puck by</label><select id="oFind"><option value="color" selected>Its color</option><option value="change">Anything new on the mat</option></select>
+    <label>Puck color <span id="pcSw" style="display:inline-block;width:18px;height:18px;border-radius:50%;vertical-align:-3px;margin-left:6px;border:1px solid #fff"></span></label><button id="bTeach" type="button">Teach puck color</button>
     <label for="oSens">Puck detection sensitivity</label><input id="oSens" type="range" min="10" max="90" value="45">
     <label for="oOut">Show the mat outline</label><input id="oOut" type="checkbox" checked>
     <label for="oMask">Show what the page sees as dark</label><input id="oMask" type="checkbox">
   </div>
-  <p class="hint">Auto setup: tap it, take the puck and stick off the mat and step out of view. After 5 beeps it saves the empty mat and finds the corners. A rising chime means it's ready; a low buzz means tap the corners yourself. If dark spots show up with no puck there, lower the sensitivity or run Auto setup again.</p>
+  <p class="hint">Mount the phone so it can't move: the outline is set once, and if the phone shifts, tap Auto setup again. Auto setup: tap it, take the puck and stick off the mat and step out of view. After 5 beeps it saves the empty mat and finds the corners. A rising chime means it's ready; a low buzz means tap the corners yourself. If dark spots show up with no puck there, lower the sensitivity or run Auto setup again.</p>
   <div class="row"><button class="pri" id="bClose">Done</button></div>
 </div>
 
@@ -129,14 +131,16 @@ const vid=document.createElement('video');vid.playsInline=true;vid.muted=true;vi
 const SW=160;let SH=120;
 const sc=document.createElement('canvas'),sx=sc.getContext('2d',{willReadFrequently:true});
 let stream=null,lum=null,bg=null,bgAcc=null,bgN=0,rgb=null,bgC=null,U=null,V=null,inMat=null,mask=null,stack=null;
+let puckRGB=[43,70,91],teaching=false;
 let corners=[],tapping=false,calibrated=false,Hi=null,puck=null,lostN=999;
 let game=null,actx=null,wake=null,autoFind=false,cdT=0,flash=0;
 const KEY='lightchase.v1';
 const store={get(){try{return JSON.parse(localStorage.getItem(KEY))||{};}catch(e){return{};}},set(o){try{localStorage.setItem(KEY,JSON.stringify(o));}catch(e){}}};
 const num=id=>parseFloat($(id).value)||0;
+if(Array.isArray(store.get().puckRGB))puckRGB=store.get().puckRGB;
 
 // settings, remembered on this phone
-const opts=['oCam','oMir','oLen','oDelay','oW','oD','oHold','oSens','oOut','oMask'];
+const opts=['oCam','oMir','oLen','oDelay','oW','oD','oHold','oFind','oSens','oOut','oMask'];
 {const s=store.get().opts||{};opts.forEach(id=>{if(s[id]!==undefined){const el=$(id);el.type==='checkbox'?el.checked=s[id]:el.value=s[id];}});}
 const saveOpts=()=>{const o=store.get();o.opts={};opts.forEach(id=>{const el=$(id);o.opts[id]=el.type==='checkbox'?el.checked:el.value;});store.set(o);};
 opts.forEach(id=>$(id).addEventListener('change',()=>{
@@ -221,7 +225,13 @@ function toVideo(cx,cy){
   if($('oMir').checked)x=pv.width-x;
   return{x,y};
 }
+const showPc=()=>{$('pcSw').style.background=`rgb(${puckRGB.map(Math.round).join(',')})`;};showPc();
+$('bTeach').onclick=()=>{if(!lum)return;teaching=true;$('sheet').hidden=true;status('Tap the puck in the picture');};
 pv.addEventListener('pointerdown',e=>{
+  if(teaching){const p=toVideo(e.clientX,e.clientY),x=Math.round(p.x/pv.width*SW),y=Math.round(p.y/pv.height*SH);let c=[0,0,0],n=0;
+    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=SW||yy>=SH)continue;const k=(yy*SW+xx)*3;c[0]+=rgb[k];c[1]+=rgb[k+1];c[2]+=rgb[k+2];n++;}
+    if(n){puckRGB=c.map(v=>v/n);const o=store.get();o.puckRGB=puckRGB;store.set(o);showPc();beep(990,.1,.25);}
+    teaching=false;status(calibrated?'Puck color saved':'Puck color saved. Now run Auto setup');return;}
   if(!tapping||corners.length>=4)return;
   const p=toVideo(e.clientX,e.clientY);if(p.x<0||p.y<0||p.x>pv.width||p.y>pv.height)return;
   corners.push(p);beep(700,.06,.2);
@@ -303,6 +313,12 @@ let matIn=[36,60]; // inches along grid x and grid y
 function detect(){
   const T=100-num('oSens'),[Wi,Di]=matIn,n=SW*SH;
   // anything whose colour differs from the empty mat: catches a blue puck on white and on grey
+  if($('oFind').value==='color'){
+    // match the puck's colour, ignoring how bright the light is on it
+    const ps=puckRGB[0]+puckRGB[1]+puckRGB[2]+1,pc=puckRGB.map(v=>v/ps),pb=ps/3,th=0.03+num('oSens')/100*0.08;
+    for(let i=0,k=0;i<n;i++,k+=3){if(!inMat[i]){mask[i]=0;continue;}const t=rgb[k]+rgb[k+1]+rgb[k+2]+1,br=t/3;
+      if(br<pb*0.35||br>pb*2.3){mask[i]=0;continue;}const a=rgb[k]/t-pc[0],b=rgb[k+1]/t-pc[1],c=rgb[k+2]/t-pc[2];mask[i]=Math.sqrt(a*a+b*b+c*c)<th?1:0;}
+  }else
   for(let i=0,k=0;i<n;i++,k+=3){if(!inMat[i]){mask[i]=0;continue;}const dr=rgb[k]-bgC[k],dg=rgb[k+1]-bgC[k+1],db=rgb[k+2]-bgC[k+2];mask[i]=Math.sqrt(dr*dr+dg*dg+db*db)/(bg[i]+30)*160>T*1.3?1:0;}
   const seen=new Uint8Array(n);let best=null;
   for(let i=0;i<n;i++){
