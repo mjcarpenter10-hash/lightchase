@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffffff">
+<title>Light Chase</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#fff;--ice:#eef4fa;--ink:#0f1a2a;--mut:#566275;--red:#d7262f;--blue:#1f5fd1;--line:#d6dfe9;--ok:#11804a}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+h1,h2,.big{font-family:"Barlow Condensed",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{min-height:48px;padding:0 18px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);font-weight:600;cursor:pointer}
+button.pri{background:var(--red);border-color:var(--red);color:#fff}
+button:disabled{opacity:.4}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.wrap{max-width:900px;margin:0 auto;padding:0 16px}
+header{border-bottom:6px solid var(--red);box-shadow:0 6px 0 #fff,0 12px 0 var(--blue);margin-bottom:22px}
+header .wrap{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;padding-top:14px;padding-bottom:12px}
+header h1{font-size:40px}
+header p{margin:0;color:var(--mut);font-size:15px}
+.cam{position:relative;background:#000;border-radius:14px;overflow:hidden}
+.cam canvas{display:block;width:100%;height:auto;touch-action:none}
+.cam .msg{position:absolute;inset:0;display:grid;place-items:center;color:#dfe7f0;padding:20px;text-align:center}
+ol.steps{padding:0;margin:16px 0;list-style:none;display:grid;gap:10px;counter-reset:s}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:36px minmax(0,1fr);gap:4px 12px;align-items:start;background:var(--ice);border-radius:12px;padding:12px}
+ol.steps li::before{content:counter(s);font:700 26px/1 "Barlow Condensed",sans-serif;color:var(--blue);grid-row:span 2}
+ol.steps li.done::before{content:"✓";color:var(--ok)}
+ol.steps li.on{box-shadow:inset 0 0 0 2px var(--blue)}
+ol.steps b{display:block}
+ol.steps li>*{grid-column:2}
+ol.steps .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.hint{color:var(--mut);font-size:14px;margin:0}
+details{margin:8px 0 30px;border-top:1.5px solid var(--line);padding-top:6px}
+summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}
+.set{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:10px 12px;align-items:center;font-size:15px}
+.set input,.set select{width:100%;min-height:42px;border:1.5px solid var(--line);border-radius:8px;padding:0 8px;background:#fff}
+.set input[type=checkbox]{width:24px;height:24px;min-height:0;justify-self:start;accent-color:var(--blue)}
+.set input[type=range]{padding:0;accent-color:var(--blue)}
+/* play */
+#play{position:fixed;inset:0;background:#fff;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 10px)}
+.hud{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+.hud div span{display:block;font-size:14px;color:var(--mut)}
+.hud .big{font-size:clamp(52px,14vw,96px)}
+#tm.low{color:var(--red)}
+.field{position:relative;display:grid;place-items:center;min-height:0}
+#map{width:100%;height:100%;display:block}
+#cdn{position:absolute;inset:0;display:grid;place-items:center;font:700 clamp(120px,40vw,260px)/1 "Barlow Condensed",sans-serif;color:var(--red);pointer-events:none}
+.pbar{display:flex;gap:10px;align-items:center;justify-content:space-between}
+#lost{color:var(--red);font-weight:600}
+/* results */
+.res{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+.res div{background:var(--ice);border-radius:12px;padding:12px}
+.res b{display:block;font:700 44px/1 "Barlow Condensed",sans-serif}
+.res span{font-size:14px;color:var(--mut)}
+.hist{display:grid;gap:6px;margin:8px 0 20px}
+.hist div{display:grid;grid-template-columns:90px minmax(0,1fr) 40px;gap:10px;align-items:center;font-size:14px}
+.hist i{display:block;height:14px;border-radius:7px;background:var(--blue)}
+.hist div.best i{background:var(--red)}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>Light Chase</h1><p>Move the puck to the lit spot on the mat. Score as many as you can in a round.</p></div></header>
+
+<main class="wrap" id="setup">
+  <div class="cam"><canvas id="pv" width="640" height="480" aria-label="Camera view. Tap the four mat corners here during setup."></canvas><div class="msg" id="camMsg">Camera is off</div></div>
+  <ol class="steps">
+    <li id="s1"><b>Start the camera</b><span class="hint">Stand the phone at the far end of the mat, about waist high, tilted down so the whole mat shows. The front camera keeps the screen facing him.</span><div class="row"><button class="pri" id="bCam">Start camera</button></div></li>
+    <li id="s2"><b>Save the empty mat</b><span class="hint">Take the puck and stick off the mat and step out of view. This is what the page compares against to spot the puck.</span><div class="row"><button id="bBg" disabled>Save empty mat</button></div></li>
+    <li id="s3"><b>Tap the four mat corners</b><span class="hint" id="cHint">Tap each corner of the mat in the camera view, in any order.</span><div class="row"><button id="bClr" disabled>Redo corners</button></div></li>
+    <li id="s4"><b>Check the puck</b><span class="hint">Put the puck on the mat. A green box should follow it, and the small map shows where it is. Push it to <i>his</i> left: if the dot goes the wrong way, turn on "Flip left and right" in Settings.</span><div class="row"><button class="pri" id="bPlay" disabled>Play</button></div></li>
+  </ol>
+  <details>
+    <summary>Settings</summary>
+    <div class="set">
+      <label for="oW">Mat width, side to side (inches)</label><input id="oW" type="number" min="12" max="200" value="36">
+      <label for="oD">Mat depth, toward the phone (inches)</label><input id="oD" type="number" min="12" max="200" value="60">
+      <label for="oLen">Round length</label><select id="oLen"><option value="30">30 seconds</option><option value="60" selected>60 seconds</option><option value="90">90 seconds</option></select>
+      <label for="oHold">Hold in the spot for (frames)</label><input id="oHold" type="number" min="1" max="20" value="3">
+      <label for="oSens">Puck detection sensitivity</label><input id="oSens" type="range" min="10" max="90" value="45">
+      <label for="oCam">Camera</label><select id="oCam"><option value="user" selected>Front</option><option value="environment">Back</option></select>
+      <label for="oFlip">Flip left and right</label><input id="oFlip" type="checkbox">
+      <label for="oMask">Show what the page sees as dark</label><input id="oMask" type="checkbox">
+    </div>
+    <p class="hint" style="margin-top:10px">If spots appear where there's no puck, lower the sensitivity or save the empty mat again. Lighting changes, like a lamp switched on, need a new empty-mat picture.</p>
+  </details>
+</main>
+
+<section id="play" hidden aria-label="Game">
+  <div class="hud"><div><span>Score</span><b class="big" id="sc">0</b></div><div style="text-align:right"><span>Time</span><b class="big" id="tm">60</b></div></div>
+  <div class="field"><canvas id="map"></canvas><div id="cdn"></div></div>
+  <div class="pbar"><span id="lost"></span><button id="bStop">Stop</button></div>
+</section>
+
+<main class="wrap" id="done" hidden>
+  <h2 style="font-size:44px">Round over</h2>
+  <div class="res"><div><b id="rS">0</b><span>targets hit</span></div><div><b id="rA">–</b><span>avg seconds each</span></div><div><b id="rF">–</b><span>fastest</span></div></div>
+  <p id="rBest" style="font-weight:600;margin:0 0 14px"></p>
+  <h2 style="font-size:26px">Recent rounds</h2>
+  <div class="hist" id="hist"></div>
+  <div class="actions"><button class="pri" id="bAgain">Play again</button><button id="bSetup">Back to setup</button></div>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const pv=$('pv'),px=pv.getContext('2d'),map=$('map'),mx=map.getContext('2d');
+const vid=document.createElement('video');vid.playsInline=true;vid.muted=true;vid.setAttribute('playsinline','');
+const SW=160;let SH=120;
+const sc=document.createElement('canvas'),sx=sc.getContext('2d',{willReadFrequently:true});
+let stream=null,lum=null,bg=null,bgAcc=null,bgN=0,U=null,V=null,inMat=null,mask=null;
+let corners=[],calibrated=false,puck=null,lostN=999,lastFrame=0;
+let game=null,actx=null,wake=null;
+const KEY='lightchase.v1';
+const store={get(){try{return JSON.parse(localStorage.getItem(KEY))||{};}catch(e){return{};}},set(o){try{localStorage.setItem(KEY,JSON.stringify(o));}catch(e){}}};
+
+// settings, remembered on this phone
+const opts=['oW','oD','oLen','oHold','oSens','oCam','oFlip','oMask'];
+{const s=store.get().opts||{};opts.forEach(id=>{if(s[id]!==undefined){const el=$(id);el.type==='checkbox'?el.checked=s[id]:el.value=s[id];}});}
+const saveOpts=()=>{const o=store.get();o.opts={};opts.forEach(id=>{const el=$(id);o.opts[id]=el.type==='checkbox'?el.checked:el.value;});store.set(o);};
+opts.forEach(id=>$(id).addEventListener('change',()=>{saveOpts();if(id==='oFlip'&&corners.length===4)calibrate();if(id==='oCam'&&stream)startCam();}));
+const num=id=>parseFloat($(id).value)||0;
+
+function step(n){[1,2,3,4].forEach(i=>{$('s'+i).classList.toggle('done',i<n);$('s'+i).classList.toggle('on',i===n);});}
+step(1);
+
+async function startCam(){
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  $('camMsg').hidden=false;$('camMsg').textContent='Starting camera…';
+  try{
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('This browser does not offer the camera here. Open the page in Safari from its https address.');
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:$('oCam').value,width:{ideal:640},height:{ideal:480},frameRate:{ideal:60}}});
+    vid.srcObject=stream;await vid.play();
+    await new Promise(r=>{const c=()=>vid.videoWidth?r():setTimeout(c,50);c();});
+    pv.width=vid.videoWidth;pv.height=vid.videoHeight;
+    SH=Math.round(SW*vid.videoHeight/vid.videoWidth);sc.width=SW;sc.height=SH;
+    lum=new Float32Array(SW*SH);mask=new Uint8Array(SW*SH);stack=new Int32Array(SW*SH);
+    bg=null;calibrated=false;corners=[];
+    $('camMsg').hidden=true;$('bBg').disabled=false;$('bClr').disabled=true;$('bPlay').disabled=true;step(2);
+    loop();
+  }catch(e){$('camMsg').textContent='Camera did not start: '+(e.message||e.name||e);}
+}
+$('bCam').onclick=()=>{unlockAudio();startCam();};
+
+function loop(){
+  if(!stream)return;
+  if(vid.requestVideoFrameCallback)vid.requestVideoFrameCallback(()=>{frame();loop();});
+  else requestAnimationFrame(()=>{frame();loop();});
+}
+
+function frame(){
+  if(!vid.videoWidth)return;
+  sx.drawImage(vid,0,0,SW,SH);
+  const d=sx.getImageData(0,0,SW,SH).data;
+  for(let i=0,j=0;i<lum.length;i++,j+=4)lum[i]=(d[j]*77+d[j+1]*150+d[j+2]*29)/256;
+  if(bgAcc){for(let i=0;i<lum.length;i++)bgAcc[i]+=lum[i];if(++bgN>=20){bg=bgAcc.map(v=>v/bgN);bgAcc=null;afterBg();}}
+  else if(bg&&calibrated){
+    // slowly follow gradual light changes where nothing dark is sitting
+    for(let i=0;i<lum.length;i++)if(!mask[i])bg[i]+=(lum[i]-bg[i])*0.01;
+  }
+  if(bg&&calibrated)detect();
+  if(!$('play').hidden)gameStep();else drawPreview();
+}
+
+$('bBg').onclick=()=>{bgAcc=new Float32Array(SW*SH);bgN=0;$('bBg').textContent='Saving…';$('bBg').disabled=true;};
+function afterBg(){
+  $('bBg').textContent='Save empty mat again';$('bBg').disabled=false;
+  if(corners.length===4)calibrate();
+  else{$('bClr').disabled=false;step(3);pv.scrollIntoView({behavior:'smooth',block:'start'});}
+}
+
+// tap the corners on the camera view
+pv.addEventListener('pointerdown',e=>{
+  if(!bg||corners.length>=4)return;
+  const r=pv.getBoundingClientRect();
+  corners.push({x:(e.clientX-r.left)/r.width*pv.width,y:(e.clientY-r.top)/r.height*pv.height});
+  $('cHint').textContent=corners.length<4?`${corners.length} of 4 corners tapped.`:'All four corners set.';
+  if(corners.length===4)calibrate();
+});
+$('bClr').onclick=()=>{corners=[];calibrated=false;puck=null;$('bPlay').disabled=true;$('cHint').textContent='Tap each corner of the mat in the camera view, in any order.';step(3);};
+
+// 4-point homography (image -> mat unit square)
+function homog(src,dst){
+  const A=[],b=[];
+  for(let i=0;i<4;i++){const{x,y}=src[i],{x:u,y:v}=dst[i];
+    A.push([x,y,1,0,0,0,-u*x,-u*y]);b.push(u);A.push([0,0,0,x,y,1,-v*x,-v*y]);b.push(v);}
+  for(let c=0;c<8;c++){
+    let p=c;for(let r=c+1;r<8;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;
+    [A[c],A[p]]=[A[p],A[c]];[b[c],b[p]]=[b[p],b[c]];
+    for(let r=0;r<8;r++)if(r!==c){const f=A[r][c]/A[c][c];for(let k=c;k<8;k++)A[r][k]-=f*A[c][k];b[r]-=f*b[c];}
+  }
+  return b.map((v,i)=>v/A[i][i]);
+}
+function calibrate(){
+  const s=[...corners].sort((a,b)=>b.y-a.y),fl=$('oFlip').checked;
+  const ord=(p)=>p.sort((a,b)=>fl?a.x-b.x:b.x-a.x);
+  const near=ord(s.slice(0,2)),far=ord(s.slice(2));
+  // near the phone = top of the map; his left = left of the map
+  const h=homog([near[0],near[1],far[0],far[1]],[{x:0,y:0},{x:1,y:0},{x:0,y:1},{x:1,y:1}]);
+  U=new Float32Array(SW*SH);V=new Float32Array(SW*SH);inMat=new Uint8Array(SW*SH);
+  const kx=pv.width/SW,ky=pv.height/SH;
+  for(let y=0;y<SH;y++)for(let x=0;x<SW;x++){
+    const X=(x+.5)*kx,Y=(y+.5)*ky,w=h[6]*X+h[7]*Y+1,u=(h[0]*X+h[1]*Y+h[2])/w,v=(h[3]*X+h[4]*Y+h[5])/w,i=y*SW+x;
+    U[i]=u;V[i]=v;inMat[i]=u>0.01&&u<0.99&&v>0.01&&v<0.99?1:0;
+  }
+  calibrated=true;$('bPlay').disabled=false;step(4);
+}
+
+// find the puck: a compact dark blob on the mat
+let stack=new Int32Array(SW*480);
+function detect(){
+  const T=100-num('oSens'),Wi=num('oW'),Di=num('oD'),n=SW*SH;
+  for(let i=0;i<n;i++)mask[i]=inMat[i]&&bg[i]-lum[i]>T?1:0;
+  const seen=new Uint8Array(n);let best=null;
+  for(let i=0;i<n;i++){
+    if(!mask[i]||seen[i])continue;
+    let sp=0,cnt=0,su=0,sv=0,sxp=0,syp=0,u0=9,u1=-9,v0=9,v1=-9;
+    stack[sp++]=i;seen[i]=1;
+    while(sp){
+      const k=stack[--sp],x=k%SW,y=(k/SW)|0;
+      cnt++;su+=U[k];sv+=V[k];sxp+=x;syp+=y;
+      if(U[k]<u0)u0=U[k];if(U[k]>u1)u1=U[k];if(V[k]<v0)v0=V[k];if(V[k]>v1)v1=V[k];
+      if(x>0&&mask[k-1]&&!seen[k-1]){seen[k-1]=1;stack[sp++]=k-1;}
+      if(x<SW-1&&mask[k+1]&&!seen[k+1]){seen[k+1]=1;stack[sp++]=k+1;}
+      if(y>0&&mask[k-SW]&&!seen[k-SW]){seen[k-SW]=1;stack[sp++]=k-SW;}
+      if(y<SH-1&&mask[k+SW]&&!seen[k+SW]){seen[k+SW]=1;stack[sp++]=k+SW;}
+    }
+    if(cnt<3)continue;
+    const ew=(u1-u0)*Wi,ed=(v1-v0)*Di,lo=Math.min(ew,ed),hi=Math.max(ew,ed);
+    if(hi>7.5||lo<0.4||hi/Math.max(lo,0.1)>2.8)continue;
+    const c={u:su/cnt,v:sv/cnt,x:sxp/cnt,y:syp/cnt,n:cnt,box:[u0,u1,v0,v1]};
+    if(puck&&lostN<10){c.d=Math.hypot((c.u-puck.u)*Wi,(c.v-puck.v)*Di);if(!best||c.d<best.d)best=c;}
+    else if(!best||c.n>best.n)best=c;
+  }
+  if(best&&(!puck||lostN>=10||best.d<18)){puck=best;lostN=0;}else lostN++;
+}
+
+function drawPreview(){
+  px.drawImage(vid,0,0,pv.width,pv.height);
+  const kx=pv.width/SW,ky=pv.height/SH;
+  if($('oMask').checked&&calibrated){px.fillStyle='rgba(255,40,60,.55)';for(let i=0;i<mask.length;i++)if(mask[i])px.fillRect((i%SW)*kx,((i/SW)|0)*ky,kx,ky);}
+  px.lineWidth=Math.max(2,pv.width/200);
+  if(corners.length){
+    px.strokeStyle='#5b8df0';px.fillStyle='#5b8df0';
+    corners.forEach(c=>{px.beginPath();px.arc(c.x,c.y,px.lineWidth*4,0,7);px.fill();});
+    if(corners.length===4){const s=[...corners],cx=s.reduce((a,c)=>a+c.x,0)/4,cy=s.reduce((a,c)=>a+c.y,0)/4;s.sort((a,b)=>Math.atan2(a.y-cy,a.x-cx)-Math.atan2(b.y-cy,b.x-cx));px.beginPath();s.forEach((c,i)=>i?px.lineTo(c.x,c.y):px.moveTo(c.x,c.y));px.closePath();px.stroke();}
+  }
+  if(puck&&lostN<10){const r=Math.sqrt(puck.n)*kx;px.strokeStyle='#18c25a';px.lineWidth*=1.5;px.strokeRect(puck.x*kx+kx/2-r,puck.y*ky+ky/2-r,r*2,r*2);}
+  if(calibrated){ // mini map in the corner
+    let w=pv.width*0.16,hh=w*num('oD')/num('oW');if(hh>pv.height*0.4){hh=pv.height*0.4;w=hh*num('oW')/num('oD');}const x0=pv.width-w-10,y0=10;
+    px.fillStyle='rgba(255,255,255,.92)';px.fillRect(x0,y0,w,hh);px.strokeStyle='#d7262f';px.lineWidth=2;px.strokeRect(x0,y0,w,hh);
+    px.fillStyle='#0f1a2a';px.font=`${Math.round(w/9)}px Inter,sans-serif`;px.fillText('phone',x0+w/2-w/7,y0+w/8);
+    if(puck&&lostN<10){px.beginPath();px.arc(x0+puck.u*w,y0+puck.v*hh,w/18,0,7);px.fill();}
+  }
+}
+
+// ---------- game ----------
+function zones(){
+  const Wi=num('oW'),Di=num('oD'),r=Math.max(5,0.16*Math.min(Wi,Di));
+  const a=Math.min(.3,r/Wi+.04),c=Math.min(.3,r/Di+.04),z=[[a,c],[1-a,c],[a,1-c],[1-a,1-c]];
+  if(Di>=Wi)z.push([a,.5],[1-a,.5]);else z.push([.5,c],[.5,1-c]);
+  return{z,r};
+}
+function unlockAudio(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume();}catch(e){}}
+function beep(f,d,v=0.25){if(!actx)return;try{const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;o.type='triangle';g.gain.setValueAtTime(v,actx.currentTime);g.gain.exponentialRampToValueAtTime(0.001,actx.currentTime+d);o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+d);}catch(e){}}
+
+function startGame(){
+  unlockAudio();
+  const now=performance.now(),len=num('oLen')*1000;
+  game={start:now+3000,end:now+3000+len,score:0,target:-1,since:0,hold:0,times:[],flash:0,lastCd:4};
+  $('setup').hidden=true;$('done').hidden=true;$('play').hidden=false;$('sc').textContent='0';
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(w=>wake=w).catch(()=>{});}catch(e){}
+  sizeMap();
+}
+$('bPlay').onclick=startGame;$('bAgain').onclick=startGame;
+$('bStop').onclick=()=>finish(true);
+$('bSetup').onclick=()=>{$('done').hidden=true;$('setup').hidden=false;};
+
+function nextTarget(){const{z}=zones();let t;do t=Math.floor(Math.random()*z.length);while(t===game.target&&z.length>1);game.target=t;game.since=performance.now();game.hold=0;}
+
+function gameStep(){
+  const now=performance.now(),g=game;if(!g)return;
+  const{z,r}=zones(),Wi=num('oW'),Di=num('oD');
+  if(now<g.start){
+    const c=Math.ceil((g.start-now)/1000);$('cdn').textContent=c;
+    if(c!==g.lastCd){g.lastCd=c;beep(520,.12);}
+    $('tm').textContent=num('oLen');
+  }else if(now>=g.end){finish(false);return;}
+  else{
+    if(g.target<0){$('cdn').textContent='';beep(880,.2);nextTarget();}
+    const left=Math.ceil((g.end-now)/1000);$('tm').textContent=left;$('tm').classList.toggle('low',left<=5);
+    const t=z[g.target];
+    if(puck&&lostN<4&&Math.hypot((puck.u-t[0])*Wi,(puck.v-t[1])*Di)<r){
+      if(++g.hold>=num('oHold')){g.times.push((now-g.since)/1000);g.score++;$('sc').textContent=g.score;g.flash=now;beep(1100,.15,.3);setTimeout(()=>beep(1480,.18,.3),90);nextTarget();}
+    }else g.hold=0;
+  }
+  $('lost').textContent=calibrated&&lostN>=10?'Puck not found: is it on the mat?':'';
+  drawMap(now);
+}
+
+function sizeMap(){
+  const f=map.parentElement.getBoundingClientRect(),Wi=num('oW'),Di=num('oD');
+  let w=f.width,h=w*Di/Wi;if(h>f.height){h=f.height;w=h*Wi/Di;}
+  const d=devicePixelRatio||1;map.style.width=w+'px';map.style.height=h+'px';map.width=w*d;map.height=h*d;mx.setTransform(d,0,0,d,0,0);map._w=w;map._h=h;
+}
+addEventListener('resize',()=>{if(!$('play').hidden)sizeMap();});
+
+function drawMap(now){
+  const w=map._w,h=map._h,{z,r}=zones(),Wi=num('oW'),k=w/Wi,g=game;
+  mx.clearRect(0,0,w,h);
+  mx.fillStyle=now-g.flash<180?'#dff5e8':'#eef4fa';mx.beginPath();mx.roundRect(1,1,w-2,h-2,Math.min(w,h)*0.08);mx.fill();
+  mx.lineWidth=4;mx.strokeStyle='#d7262f';mx.stroke();
+  mx.fillStyle='#d7262f';mx.fillRect(0,h/2-2,w,4);
+  mx.fillStyle='#1f5fd1';mx.fillRect(0,h*0.3-4,w,8);mx.fillRect(0,h*0.7-4,w,8);
+  mx.fillStyle='#566275';mx.font='600 14px Inter,sans-serif';mx.textAlign='center';mx.fillText('phone end',w/2,22);
+  z.forEach(([u,v],i)=>{
+    const on=i===g.target&&now>=g.start;
+    mx.beginPath();mx.arc(u*w,v*h,r*k,0,7);
+    if(on){const p=0.75+0.25*Math.sin(now/120);mx.fillStyle=`rgba(215,38,47,${p})`;mx.fill();
+      if(g.hold){mx.beginPath();mx.arc(u*w,v*h,r*k+8,-Math.PI/2,-Math.PI/2+2*Math.PI*g.hold/num('oHold'));mx.strokeStyle='#11804a';mx.lineWidth=8;mx.stroke();}}
+    else{mx.lineWidth=3;mx.strokeStyle='rgba(15,26,42,.18)';mx.stroke();}
+  });
+  if(puck){mx.beginPath();mx.arc(puck.u*w,puck.v*h,Math.max(12,1.5*k),0,7);mx.fillStyle=lostN<10?'#0f1a2a':'rgba(15,26,42,.25)';mx.fill();}
+}
+
+function finish(stopped){
+  const g=game;game=null;$('play').hidden=true;$('cdn').textContent='';
+  try{wake&&wake.release();}catch(e){}wake=null;
+  if(stopped&&!g.times.length){$('setup').hidden=false;return;}
+  beep(440,.35);
+  const avg=g.times.length?g.times.reduce((a,b)=>a+b,0)/g.times.length:NaN,fast=g.times.length?Math.min(...g.times):NaN;
+  const o=store.get();o.hist=o.hist||[];
+  const prevBest=o.hist.filter(x=>x.len===num('oLen')).reduce((m,x)=>Math.max(m,x.score),0);
+  if(!stopped)o.hist.unshift({d:Date.now(),score:g.score,avg,len:num('oLen')});o.hist=o.hist.slice(0,30);store.set(o);
+  $('rS').textContent=g.score;$('rA').textContent=Number.isFinite(avg)?avg.toFixed(1):'–';$('rF').textContent=Number.isFinite(fast)?fast.toFixed(1):'–';
+  $('rBest').textContent=stopped?'Round stopped early, not saved.':g.score>prevBest?`New best for a ${num('oLen')}-second round!`:`Best for a ${num('oLen')}-second round: ${prevBest}`;
+  const rows=o.hist.filter(x=>x.len===num('oLen')).slice(0,8),mxs=Math.max(1,...rows.map(x=>x.score)),bs=Math.max(...rows.map(x=>x.score));
+  $('hist').innerHTML=rows.length?rows.map(x=>{const dt=new Date(x.d);return `<div class="${x.score===bs?'best':''}"><span>${dt.toLocaleDateString(undefined,{month:'short',day:'numeric'})} ${dt.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}</span><i style="width:${Math.max(4,100*x.score/mxs)}%"></i><b>${x.score}</b></div>`;}).join(''):'<p class="hint">Finish a full round to start the history.</p>';
+  $('done').hidden=false;
+}
+window.__lc=()=>({puck,lostN,calibrated,score:game&&game.score});
+}
+</script>
+</body>
+</html>
